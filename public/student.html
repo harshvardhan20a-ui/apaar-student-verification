@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Student | APAAR student records</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #eef1f6; color: #172033; }
+  header { background: #1f3a6e; color: #fff; padding: 20px 24px; border-bottom: 4px solid #e8a317; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  main { max-width: 760px; margin: 48px auto; padding: 28px; background: #fff; border: 1px solid #cfd6e4; border-radius: 6px; }
+  h2 { margin: 0 0 16px; }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  input { width: 100%; padding: 10px; font: inherit; border: 1px solid #8a96ac; border-radius: 4px; }
+  button { width: 100%; margin-top: 20px; padding: 11px; font: inherit; font-weight: 600; background: #1f3a6e; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #e8a317; outline-offset: 2px; }
+  #message { min-height: 1.4em; margin: 16px 0 0; }
+  .error { color: #a3231f; }
+  [hidden] { display: none; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #cfd6e4; }
+  select { width: 100%; padding: 10px; font: inherit; }
+</style>
+</head>
+<body>
+<header><h1>APAAR student records: student</h1></header>
+<main>
+  <h2>My record</h2>
+  <p id="record"></p>
+
+  <form id="requestForm">
+    <h2>Request verification</h2>
+    <label for="recordType">Record type</label>
+    <select id="recordType">
+      <option value="enrollment">Enrolment</option>
+      <option value="marksheet">Marksheet</option>
+      <option value="certificate">Certificate</option>
+    </select>
+    <label for="details">Details</label>
+    <input id="details" maxlength="500" placeholder="Semester 3 marksheet" required>
+    <button>Send request</button>
+  </form>
+  <p id="message" role="status"></p>
+
+  <h2>My requests</h2>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>Record</th><th>Details</th><th>Status</th><th>Remark</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <button id="logout" type="button">Log out</button>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function say(text, isError) {
+    $('message').textContent = text;
+    $('message').className = isError ? 'error' : '';
+  }
+
+  async function api(path, body) {
+    const res = await fetch(path, body && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (res.status === 401) location.assign('/');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    return data;
+  }
+
+  async function load() {
+    const { me, requests } = await api('/api/student/me');
+    $('record').textContent = me.full_name + ', APAAR ID ' + me.apaar_id + ', enrolment ' +
+      me.enrollment_no + ', ' + me.course + ' (' + me.admission_year + '), ' + me.institute;
+    $('rows').replaceChildren(...requests.map((item) => {
+      const row = document.createElement('tr');
+      [item.record_type, item.details, item.status, item.remarks || ''].forEach((v) => row.insertCell().textContent = v);
+      return row;
+    }));
+  }
+
+  $('requestForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await api('/api/student/requests', { recordType: $('recordType').value, details: $('details').value });
+      event.target.reset();
+      say('Request sent');
+      await load();
+    } catch (err) {
+      say(err.message, true);
+    }
+  });
+
+  $('logout').addEventListener('click', async () => {
+    await api('/api/logout', {});
+    location.assign('/');
+  });
+
+  load().catch((err) => say(err.message, true));
+</script>
+</body>
+</html>

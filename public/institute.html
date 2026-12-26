@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Institute | APAAR student records</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #eef1f6; color: #172033; }
+  header { background: #1f3a6e; color: #fff; padding: 20px 24px; border-bottom: 4px solid #e8a317; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  main { max-width: 760px; margin: 48px auto; padding: 28px; background: #fff; border: 1px solid #cfd6e4; border-radius: 6px; }
+  h2 { margin: 0 0 16px; }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  input { width: 100%; padding: 10px; font: inherit; border: 1px solid #8a96ac; border-radius: 4px; }
+  button { width: 100%; margin-top: 20px; padding: 11px; font: inherit; font-weight: 600; background: #1f3a6e; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #e8a317; outline-offset: 2px; }
+  #message { min-height: 1.4em; margin: 16px 0 0; }
+  .error { color: #a3231f; }
+  [hidden] { display: none; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #cfd6e4; }
+</style>
+</head>
+<body>
+<header><h1>APAAR student records: institute</h1></header>
+<main>
+  <form id="addForm">
+    <h2>Add a student</h2>
+    <label for="apaarId">APAAR ID (12 digits)</label>
+    <input id="apaarId" inputmode="numeric" pattern="[0-9]{12}" maxlength="12" required>
+    <label for="enrollmentNo">Enrolment number</label>
+    <input id="enrollmentNo" maxlength="30" required>
+    <label for="fullName">Full name</label>
+    <input id="fullName" maxlength="100" required>
+    <label for="dob">Date of birth</label>
+    <input id="dob" type="date" required>
+    <label for="course">Course</label>
+    <input id="course" maxlength="100" required>
+    <label for="admissionYear">Admission year</label>
+    <input id="admissionYear" type="number" min="2000" max="2099" required>
+    <button>Add student</button>
+  </form>
+  <p id="message" role="status"></p>
+
+  <h2>Students</h2>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>APAAR ID</th><th>Enrolment no.</th><th>Name</th><th>Course</th><th>Year</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <h2>Verification requests</h2>
+  <div style="overflow-x:auto"><table>
+    <thead><tr><th>Student</th><th>Record</th><th>Details</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody id="requests"></tbody>
+  </table></div>
+  <button id="logout" type="button">Log out</button>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function say(text, isError) {
+    $('message').textContent = text;
+    $('message').className = isError ? 'error' : '';
+  }
+
+  async function api(path, body) {
+    const res = await fetch(path, body && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (res.status === 401) location.assign('/');
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    return data;
+  }
+
+  async function load() {
+    const list = await api('/api/institute/students');
+    $('rows').replaceChildren(...list.map((item) => {
+      const row = document.createElement('tr');
+      [item.apaar_id, item.enrollment_no, item.full_name, item.course, item.admission_year].forEach((v) => row.insertCell().textContent = v);
+      return row;
+    }));
+  }
+
+  $('addForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.target.querySelector('button');
+    button.disabled = true;
+    try {
+      const data = await api('/api/institute/students', {
+        apaarId: $('apaarId').value, enrollmentNo: $('enrollmentNo').value, fullName: $('fullName').value, dob: $('dob').value, course: $('course').value, admissionYear: $('admissionYear').value
+      });
+      event.target.reset();
+      say('Added. Login ID: ' + data.loginId + ', temporary password: ' + data.tempPassword + ' (shown only once, copy it now)');
+      await load();
+    } catch (err) {
+      say(err.message, true);
+    }
+    button.disabled = false;
+  });
+
+  $('logout').addEventListener('click', async () => {
+    await api('/api/logout', {});
+    location.assign('/');
+  });
+
+  async function loadRequests() {
+    const list = await api('/api/institute/requests');
+    $('requests').replaceChildren(...list.map((item) => {
+      const row = document.createElement('tr');
+      [item.full_name, item.record_type, item.details, item.status].forEach((v) => row.insertCell().textContent = v);
+      const actions = row.insertCell();
+      if (item.status !== 'pending') actions.textContent = item.remarks || '';
+      else ['approved', 'rejected'].forEach((status) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = status === 'approved' ? 'Approve' : 'Reject';
+        button.onclick = async () => {
+          const remarks = prompt('Remark (optional)');
+          if (remarks === null) return;
+          try {
+            await api('/api/institute/requests/' + item.request_id, { status, remarks });
+            say('Request ' + status);
+            await loadRequests();
+          } catch (err) {
+            say(err.message, true);
+          }
+        };
+        actions.append(button);
+      });
+      return row;
+    }));
+  }
+
+  loadRequests().catch((err) => say(err.message, true));
+  load().catch((err) => say(err.message, true));
+</script>
+</body>
+</html>
